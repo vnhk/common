@@ -56,3 +56,5 @@ fields:
 2. `BaseOwnedController` uses `@PostFilter` — only works for `BervanOwnedBaseEntity`; entities extending `BervanBaseEntity` need plain REST controllers
 3. `spring-boot-starter-parent` version: 3.2.8
 4. Dependencies: spring-security, spring-data-jpa, spring-amqp, poi-ooxml, logback, jackson-dataformat-yaml, spring-validation
+
+Search criteria on joined relations keep entity results and counts unique. An OR group uses a left join so other criteria in the group can match entities without a related row.

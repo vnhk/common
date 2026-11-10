@@ -89,6 +89,11 @@ public class SearchService {
                 mainQuery.where(predicates);
             }
 
+            if (!root.getJoins().isEmpty()
+                    && (options.getColumnsToFetch() == null || options.getColumnsToFetch().isEmpty())) {
+                mainQuery.distinct(true);
+            }
+
             mainQuery.orderBy(createOrder(criteriaBuilder, root, sortField, isAscendingSortDirection(sortDirection)));
 
             List resultList = new ArrayList<>();
@@ -165,7 +170,8 @@ public class SearchService {
         Root<? extends AbstractBaseEntity> newR = countQuery.from(entityToFind);
         Predicate predicate = buildMainPredicate(searchRequest, newR, entityToFind);
         if (predicate != null) {
-            countQuery.select(cb.count(newR)).where(predicate);
+            countQuery.select(newR.getJoins().isEmpty() ? cb.count(newR) : cb.countDistinct(newR))
+                    .where(predicate);
         } else {
             countQuery.select(cb.count(newR));
         }
@@ -193,7 +199,8 @@ public class SearchService {
                     if (queryCriterion.attr.startsWith("[")) {
                         //join
                         String joinFieldName = queryCriterion.attr.substring(1, queryCriterion.attr.indexOf("]"));
-                        Join join = root.join(joinFieldName);
+                        JoinType joinType = Operator.OR_OPERATOR.equals(group.operator) ? JoinType.LEFT : JoinType.INNER;
+                        Join join = root.join(joinFieldName, joinType);
                         Class javaType = join.getJavaType();
                         String newAttr = queryCriterion.attr.replace("[" + joinFieldName + "].", "");
                         Criterion newQueryCriterion = new Criterion(UUID.randomUUID().toString(), javaType.getSimpleName(), newAttr, queryCriterion.operator, queryCriterion.value);
