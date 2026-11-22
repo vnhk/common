@@ -58,3 +58,9 @@ fields:
 4. Dependencies: spring-security, spring-data-jpa, spring-amqp, poi-ooxml, logback, jackson-dataformat-yaml, spring-validation
 
 Search criteria on joined relations keep entity results and counts unique. An OR group uses a left join so other criteria in the group can match entities without a related row.
+
+### Browser diagnostics
+- Authenticated `POST /api/client-logs` accepts up to 10 validated WARN/ERROR entries and publishes `LogMessage` to the existing `LOGS_DIRECT_EXCHANGE` / `LOGS_ROUTING_KEY` / `LOGS_QUEUE` pipeline.
+- Browser entries use application/module `frontend`, source as class name, device ID as process name, and include user agent plus occurrence time in JSON. Tokens and authorization values are redacted; routes omit query parameters.
+- The endpoint limits each user to 60 entries per minute. The frontend deduplicates errors, keeps at most 50 pending entries in session storage, and retries delivery with backoff. Certificate/network failures cannot be delivered until connectivity returns.
+- `LogListener` is disabled in test/it/debug profiles; queue processing must be enabled in production as for backend logs.
