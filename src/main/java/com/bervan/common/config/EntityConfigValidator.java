@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 
 import java.io.Serializable;
 import java.lang.reflect.Field;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -73,8 +74,8 @@ public class EntityConfigValidator {
             if (value != null && !value.isBlank()) {
                 if (ColumnDataType.NUMBER.toString().equalsIgnoreCase(col.getDataType())) {
                     try {
-                        double num = Double.parseDouble(value);
-                        if (num < col.getMin() || num > col.getMax()) {
+                        BigDecimal num = new BigDecimal(value);
+                        if (num.compareTo(col.getMin()) < 0 || num.compareTo(col.getMax()) > 0) {
                             errors.add(new FieldError(fieldName,
                                     col.getDisplayName() + " must be a number between " + col.getMin() + " and " + col.getMax()));
                         }
@@ -84,10 +85,10 @@ public class EntityConfigValidator {
                     }
                 } else {
                     int len = value.length();
-                    if (len < col.getMin()) {
+                    if (BigDecimal.valueOf(len).compareTo(col.getMin()) < 0) {
                         errors.add(new FieldError(fieldName,
                                 col.getDisplayName() + " must be at least " + col.getMin() + " characters"));
-                    } else if (len > col.getMax()) {
+                    } else if (BigDecimal.valueOf(len).compareTo(col.getMax()) > 0) {
                         errors.add(new FieldError(fieldName,
                                 col.getDisplayName() + " must be at most " + col.getMax() + " characters"));
                     }

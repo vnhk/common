@@ -3,6 +3,7 @@ package com.bervan.common.config;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Getter
@@ -26,20 +27,20 @@ public class ClassViewAutoConfigColumn {
     private boolean required = false;
     private boolean dynamicStrValues = false;
     private boolean sortable; // needs to be updated in yaml file!
-    private Integer min;
-    private Integer max;
+    private BigDecimal min;
+    private BigDecimal max;
     private String dataType = ColumnDataType.TEXT.toString();
 
-    public Integer getMin() {
+    public BigDecimal getMin() {
         if (min == null) {
-            return 0;
+            return BigDecimal.ZERO;
         }
         return min;
     }
 
-    public Integer getMax() {
+    public BigDecimal getMax() {
         if (max == null) {
-            return Integer.MAX_VALUE;
+            return BigDecimal.valueOf(Integer.MAX_VALUE);
         }
         return max;
     }
