@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -20,6 +21,8 @@ import java.util.Map;
 public class ClientLogController {
     private final RabbitTemplate rabbit;
     private final ObjectMapper mapper;
+    @Value("${spring.application.name:my-tools}")
+    private String applicationName = "my-tools";
     private final Map<String, Integer> counts = new HashMap<>();
     private long windowStart = System.currentTimeMillis();
 
@@ -49,7 +52,7 @@ public class ClientLogController {
             fields.put("occurredAt", clean(entry.getOccurredAt()));
             String json = mapper.writeValueAsString(fields);
             rabbit.convertAndSend("LOGS_DIRECT_EXCHANGE", "LOGS_ROUTING_KEY",
-                    new LogMessage("frontend", entry.getLevel(), message, now, "browser", clean(entry.getSource()),
+                    new LogMessage(applicationName, entry.getLevel(), message, now, "browser", clean(entry.getSource()),
                             "report", "frontend", clean(entry.getDeviceId()), route, null, json));
         }
         return ResponseEntity.accepted().build();
