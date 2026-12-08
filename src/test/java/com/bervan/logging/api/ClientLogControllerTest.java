@@ -48,6 +48,22 @@ class ClientLogControllerTest {
     }
 
     @Test
+    void publishesBrowserDebugEntriesToExistingQueue() throws Exception {
+        ClientLogEntry debugEntry = new ClientLogEntry("DEBUG", "Page opened: /files", "navigation.page-opened",
+                "/files", "Browser", "browser-123", "2026-12-08T10:00:00Z");
+
+        mvc.perform(post("/api/client-logs").principal(() -> "user").contentType("application/json")
+                        .content(mapper.writeValueAsBytes(new ClientLogBatch(Collections.singletonList(debugEntry)))))
+                .andExpect(status().isAccepted());
+
+        ArgumentCaptor<LogMessage> message = ArgumentCaptor.forClass(LogMessage.class);
+        verify(rabbit).convertAndSend(eq("LOGS_DIRECT_EXCHANGE"), eq("LOGS_ROUTING_KEY"), message.capture());
+        assertEquals("DEBUG", message.getValue().getLogLevel());
+        assertEquals("frontend", message.getValue().getModuleName());
+        assertEquals("/files", message.getValue().getRoute());
+    }
+
+    @Test
     void rejectsUnauthenticatedSubmission() throws Exception {
         mvc.perform(post("/api/client-logs").contentType("application/json")
                 .content(mapper.writeValueAsBytes(new ClientLogBatch(Collections.singletonList(entry())))))

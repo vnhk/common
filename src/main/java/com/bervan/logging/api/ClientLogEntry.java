@@ -13,7 +13,7 @@ import lombok.AllArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ClientLogEntry {
-    @NotBlank @Pattern(regexp = "ERROR|WARN")
+    @NotBlank @Pattern(regexp = "DEBUG|ERROR|WARN")
     private String level;
     @NotBlank @Size(max = 3000)
     private String message;
