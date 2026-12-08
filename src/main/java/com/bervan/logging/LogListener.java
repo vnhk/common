@@ -25,7 +25,11 @@ public class LogListener {
             entity.setMessage(logMessage.getMessage());
             entity.setTimestamp(logMessage.getTimestamp());
             entity.setClassName(logMessage.getClassName());
-            entity.setLineNumber(logMessage.getLineNumber());
+            if (logMessage.getLineNumber() == null) {
+                entity.setLineNumber(-1);
+            } else {
+                entity.setLineNumber(logMessage.getLineNumber());
+            }
             entity.setMethodName(logMessage.getMethodName());
             entity.setPackageName(logMessage.getPackageName());
             entity.setProcessName(getProcessName(logMessage));
@@ -39,6 +43,7 @@ public class LogListener {
 
             logRepository.save(entity);
         } catch (Throwable e) {
+            System.err.println(e.getMessage());
             //don't do anything, we don't want to have infinite loop of logs
         }
 
