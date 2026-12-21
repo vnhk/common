@@ -17,6 +17,7 @@ public class OpenAIService implements AIService {
     public static final String GPT_4 = "gpt-4";
     public static final String GPT_4O_MINI = "gpt-4o-mini";
     public static final String GPT_4O = "gpt-4o";
+    public static final String GPT_5_SEARCH_API = "gpt-5-search-api";
     private static final String OPENAI_API_URL = "https://api.openai.com/v1/chat/completions";
     private static JsonLogger log = JsonLogger.getLogger(OpenAIService.class, "common");
     private final String messageInitialPrompt;
@@ -55,6 +56,7 @@ public class OpenAIService implements AIService {
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(OPENAI_API_URL))
+                    .timeout(java.time.Duration.ofSeconds(90))
                     .header("Authorization", "Bearer " + apiKey)
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(requestBodyJson))
@@ -74,6 +76,43 @@ public class OpenAIService implements AIService {
             return messageMap.get("content").toString();
         } catch (Exception e) {
             log.error("Failed to process OpenAI request: " + e.getMessage(), e);
+            return null;
+        }
+    }
+
+    public String askAIWithWebSearch(String prompt, String model, String apiKey) {
+        if (apiKey == null || apiKey.isBlank()) {
+            return null;
+        }
+
+        Map<String, Object> requestBody = Map.of(
+                "model", model,
+                "web_search_options", Map.of(),
+                "messages", List.of(Map.of("role", "user", "content", prompt)));
+
+        try {
+            String requestBodyJson = objectMapper.writeValueAsString(requestBody);
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(OPENAI_API_URL))
+                    .timeout(java.time.Duration.ofSeconds(90))
+                    .header("Authorization", "Bearer " + apiKey)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(requestBodyJson))
+                    .build();
+            HttpResponse<String> response = HttpClient.newHttpClient()
+                    .send(request, HttpResponse.BodyHandlers.ofString());
+
+            if (response.statusCode() != 200) {
+                throw new RuntimeException("OpenAI web search API error: " + response.body());
+            }
+
+            Map<?, ?> responseMap = objectMapper.readValue(response.body(), Map.class);
+            List<Map<String, Object>> choices = (List<Map<String, Object>>) responseMap.get("choices");
+            Map<String, Object> messageMap = (Map<String, Object>) choices.get(0).get("message");
+            Object content = messageMap.get("content");
+            return content == null ? null : content.toString();
+        } catch (Exception e) {
+            log.error("Failed to process OpenAI web search: " + e.getMessage(), e);
             return null;
         }
     }
