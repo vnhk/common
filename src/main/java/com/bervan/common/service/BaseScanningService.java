@@ -18,8 +18,6 @@ public class BaseScanningService {
             .registerModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     private final String apiKey;
-    private String mimeType = "image/jpeg";
-
 
     public BaseScanningService(String messageInitialPrompt, String apiKey) {
         this.openAIService = new OpenAIService(messageInitialPrompt);
@@ -59,11 +57,11 @@ public class BaseScanningService {
 
     public String askAIWithImage(String base64Image, String prompt) throws IOException {
 
-        byte[] imageBytes = convertToBytes(base64Image, base64Image);
+        byte[] imageBytes = convertToBytes(base64Image);
         String compressedBase64 = compressImage(imageBytes);
 
         log.info("Sending image to OpenAI for analysis...");
-        String response = openAIService.askAIWithImage(prompt, compressedBase64, mimeType, OpenAIService.GPT_4O_MINI, 0.1, apiKey);
+        String response = openAIService.askAIWithImage(prompt, compressedBase64, "image/jpeg", apiKey);
 
         if (response == null) {
             log.error("Failed to get response from OpenAI or API key is not configured.");
@@ -76,14 +74,10 @@ public class BaseScanningService {
         return getCleanedResponse(response);
     }
 
-    private byte[] convertToBytes(String base64Image, String base64Data) {
+    private byte[] convertToBytes(String base64Image) {
         if (base64Image.startsWith("data:")) {
             int commaIndex = base64Image.indexOf(",");
             if (commaIndex != -1) {
-                String prefix = base64Image.substring(0, commaIndex);
-                if (prefix.contains(":") && prefix.contains(";")) {
-                    mimeType = prefix.substring(prefix.indexOf(":") + 1, prefix.indexOf(";"));
-                }
                 base64Image = base64Image.substring(commaIndex + 1);
             }
         }

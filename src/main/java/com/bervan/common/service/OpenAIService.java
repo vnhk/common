@@ -1,6 +1,7 @@
 package com.bervan.common.service;
 
 import com.bervan.logging.JsonLogger;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -9,16 +10,14 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 public class OpenAIService implements AIService {
-    public static final String GPT_3_5_TURBO = "gpt-3.5-turbo";
-    public static final String GPT_4 = "gpt-4";
-    public static final String GPT_4O_MINI = "gpt-4o-mini";
-    public static final String GPT_4O = "gpt-4o";
-    public static final String GPT_5_SEARCH_API = "gpt-5-search-api";
-    private static final String OPENAI_API_URL = "https://api.openai.com/v1/chat/completions";
+    private static final String MODEL = "gpt-6-luna";
+    private static final String RESPONSES_URL = "https://api.openai.com/v1/responses";
+    private static final HttpClient CLIENT = HttpClient.newHttpClient();
     private static JsonLogger log = JsonLogger.getLogger(OpenAIService.class, "common");
     private final String messageInitialPrompt;
     private final ObjectMapper objectMapper = new ObjectMapper()
@@ -29,145 +28,71 @@ public class OpenAIService implements AIService {
         this.messageInitialPrompt = messageInitialPrompt;
     }
 
-    public String askAI(String prompt, String model, double temperature, String apiKey) {
+    @Override
+    public String askAI(String prompt, String apiKey) {
+        return request(prompt, apiKey, false);
+    }
+
+    @Override
+    public String askAIWithImage(String prompt, String base64Image, String mimeType, String apiKey) {
+        var content = List.of(
+                Map.of("type", "input_text", "text", prompt),
+                Map.of("type", "input_image", "image_url", "data:" + mimeType + ";base64," + base64Image));
+        return request(List.of(Map.of("role", "user", "content", content)), apiKey, false);
+    }
+
+    public String askAIWithWebSearch(String prompt, String apiKey) {
+        return request(prompt, apiKey, true);
+    }
+
+    private String request(Object input, String apiKey, boolean webSearch) {
         if (apiKey == null || apiKey.isBlank()) {
             return null;
         }
 
-        Map<String, Object> user = Map.of(
-                "role", "user",
-                "content", prompt
-        );
-
-        Map<String, Object> system = Map.of(
-                "role", "system",
-                "content", messageInitialPrompt +
-                        ";do not any use previous messages as context; " +
-                        "use only the current message as context");
-
-        Map<String, Object> requestBody = Map.of(
-                "model", model,
-                "messages", List.of(system, user),
-                "temperature", temperature
-        );
+        Map<String, Object> requestBody = new HashMap<>();
+        requestBody.put("model", MODEL);
+        requestBody.put("instructions", messageInitialPrompt);
+        requestBody.put("input", input);
+        requestBody.put("store", false);
+        requestBody.put("reasoning", Map.of("effort", webSearch ? "low" : "none"));
+        if (webSearch) {
+            requestBody.put("tools", List.of(Map.of("type", "web_search")));
+            requestBody.put("tool_choice", "required");
+            requestBody.put("max_tool_calls", 1);
+        }
 
         try {
             String requestBodyJson = objectMapper.writeValueAsString(requestBody);
-
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(OPENAI_API_URL))
+                    .uri(URI.create(RESPONSES_URL))
                     .timeout(java.time.Duration.ofSeconds(90))
                     .header("Authorization", "Bearer " + apiKey)
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(requestBodyJson))
                     .build();
-
-            HttpClient client = HttpClient.newHttpClient();
-            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
 
             if (response.statusCode() != 200) {
-                throw new RuntimeException("OpenAI API error: " + response.body());
+                throw new RuntimeException("OpenAI Responses API error: HTTP " + response.statusCode() + " " + response.body());
             }
 
-            Map<?, ?> responseMap = objectMapper.readValue(response.body(), Map.class);
-            List<Map<String, Object>> choices = (List<Map<String, Object>>) responseMap.get("choices");
-            Map<String, Object> messageMap = (Map<String, Object>) choices.get(0).get("message");
-
-            return messageMap.get("content").toString();
-        } catch (Exception e) {
-            log.error("Failed to process OpenAI request: " + e.getMessage(), e);
-            return null;
-        }
-    }
-
-    public String askAIWithWebSearch(String prompt, String model, String apiKey) {
-        if (apiKey == null || apiKey.isBlank()) {
-            return null;
-        }
-
-        Map<String, Object> requestBody = Map.of(
-                "model", model,
-                "web_search_options", Map.of(),
-                "messages", List.of(Map.of("role", "user", "content", prompt)));
-
-        try {
-            String requestBodyJson = objectMapper.writeValueAsString(requestBody);
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(OPENAI_API_URL))
-                    .timeout(java.time.Duration.ofSeconds(90))
-                    .header("Authorization", "Bearer " + apiKey)
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(requestBodyJson))
-                    .build();
-            HttpResponse<String> response = HttpClient.newHttpClient()
-                    .send(request, HttpResponse.BodyHandlers.ofString());
-
-            if (response.statusCode() != 200) {
-                throw new RuntimeException("OpenAI web search API error: " + response.body());
+            JsonNode result = objectMapper.readTree(response.body());
+            if (!"completed".equals(result.path("status").asText())) {
+                throw new IllegalStateException("OpenAI response status: " + result.path("status").asText());
             }
-
-            Map<?, ?> responseMap = objectMapper.readValue(response.body(), Map.class);
-            List<Map<String, Object>> choices = (List<Map<String, Object>>) responseMap.get("choices");
-            Map<String, Object> messageMap = (Map<String, Object>) choices.get(0).get("message");
-            Object content = messageMap.get("content");
-            return content == null ? null : content.toString();
-        } catch (Exception e) {
-            log.error("Failed to process OpenAI web search: " + e.getMessage(), e);
-            return null;
-        }
-    }
-
-    public String askAIWithImage(String prompt, String base64Image, String mimeType, String model, double temperature, String apiKey) {
-        if (apiKey == null || apiKey.isBlank()) {
-            return null;
-        }
-
-        List<Map<String, Object>> userContent = List.of(
-                Map.of("type", "text", "text", prompt),
-                Map.of("type", "image_url", "image_url", Map.of("url", "data:" + mimeType + ";base64," + base64Image))
-        );
-
-        Map<String, Object> user = Map.of(
-                "role", "user",
-                "content", userContent
-        );
-
-        Map<String, Object> system = Map.of(
-                "role", "system",
-                "content", messageInitialPrompt +
-                        ";do not any use previous messages as context; " +
-                        "use only the current message as context");
-
-        Map<String, Object> requestBody = Map.of(
-                "model", model,
-                "messages", List.of(system, user),
-                "temperature", temperature
-        );
-
-        try {
-            String requestBodyJson = objectMapper.writeValueAsString(requestBody);
-
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(OPENAI_API_URL))
-                    .header("Authorization", "Bearer " + apiKey)
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(requestBodyJson))
-                    .build();
-
-            HttpClient client = HttpClient.newHttpClient();
-            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-
-            if (response.statusCode() != 200) {
-                throw new RuntimeException("OpenAI API error: " + response.body());
+            StringBuilder text = new StringBuilder();
+            for (JsonNode item : result.path("output")) {
+                if (!"message".equals(item.path("type").asText())) continue;
+                for (JsonNode part : item.path("content")) {
+                    if ("output_text".equals(part.path("type").asText())) {
+                        text.append(part.path("text").asText()).append('\n');
+                    }
+                }
             }
-
-            Map<?, ?> responseMap = objectMapper.readValue(response.body(), Map.class);
-            List<Map<String, Object>> choices = (List<Map<String, Object>>) responseMap.get("choices");
-            Map<String, Object> messageMap = (Map<String, Object>) choices.get(0).get("message");
-
-            return messageMap.get("content").toString();
+            return text.isEmpty() ? null : text.toString().strip();
         } catch (Exception e) {
-            log.error("Failed to process OpenAI image request: " + e.getMessage(), e);
+            log.error("Failed to process OpenAI response: " + e.getMessage(), e);
             return null;
         }
     }
