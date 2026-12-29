@@ -21,34 +21,23 @@ public class EntityConfigValidator {
     }
 
     public <ID extends Serializable> List<FieldError> validateAll(String entityName, BaseModel<ID> model) {
-        Map<String, Object> fields = new HashMap<>();
-        Field[] declaredFields = model.getClass().getDeclaredFields();
-        for (Field field : declaredFields) {
-            field.setAccessible(true);
-            Object value = null;
-            try {
-                value = field.get(model);
-            } catch (IllegalAccessException e) {
-                throw new RuntimeException(e);
-            }
-            fields.put(field.getName(), value);
-        }
-        return validate(entityName, fields);
+        return validateFields(entityName, model, false);
     }
 
     public <ID extends Serializable> List<FieldError> validateNotNull(String entityName, BaseModel<ID> model) {
+        return validateFields(entityName, model, true);
+    }
+
+    private List<FieldError> validateFields(String entityName, BaseModel<?> model, boolean skipNulls) {
         Map<String, Object> fields = new HashMap<>();
-        Field[] declaredFields = model.getClass().getDeclaredFields();
-        for (Field field : declaredFields) {
+        for (Field field : model.getClass().getDeclaredFields()) {
             field.setAccessible(true);
-            Object value = null;
             try {
-                value = field.get(model);
+                Object value = field.get(model);
+                if (!skipNulls || value != null) fields.put(field.getName(), value);
             } catch (IllegalAccessException e) {
                 throw new RuntimeException(e);
             }
-            if (value == null) continue; // Skip null values for update it will not be updated
-            fields.put(field.getName(), value);
         }
         return validate(entityName, fields);
     }

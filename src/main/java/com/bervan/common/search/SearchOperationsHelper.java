@@ -25,41 +25,6 @@ public class SearchOperationsHelper {
         return criteriaBuilder.equal(getExpression(root, entityCriterion.getField()), entityCriterion.getValue());
     }
 
-    public static Predicate greaterEqual(From root, CriteriaBuilder criteriaBuilder, SearchCriteria entityCriterion) {
-        Path expression = getExpression(root, entityCriterion.getField());
-        Object value = entityCriterion.getValue();
-
-        if (value instanceof Number) {
-            return criteriaBuilder.greaterThanOrEqualTo(expression, (Comparable) value);
-        } else if (value instanceof LocalDate) {
-            return criteriaBuilder.greaterThanOrEqualTo(expression, (Comparable) value);
-        } else if (value instanceof LocalTime) {
-            return criteriaBuilder.greaterThanOrEqualTo(expression, (Comparable) value);
-        } else if (value instanceof LocalDateTime) {
-            return criteriaBuilder.greaterThanOrEqualTo(expression, (Comparable) value);
-        } else {
-            throw new IllegalArgumentException("Unsupported type for greaterEqual operation: " + value.getClass());
-        }
-    }
-
-    public static Predicate lessEqual(From root, CriteriaBuilder criteriaBuilder, SearchCriteria entityCriterion) {
-        Path expression = getExpression(root, entityCriterion.getField());
-        Object value = entityCriterion.getValue();
-
-        if (value instanceof Number) {
-            return criteriaBuilder.lessThanOrEqualTo(expression, (Comparable) value);
-        } else if (value instanceof LocalDate) {
-            return criteriaBuilder.lessThanOrEqualTo(expression, (Comparable) value);
-        }else if (value instanceof LocalTime) {
-            return criteriaBuilder.lessThanOrEqualTo(expression, (Comparable) value);
-        } else if (value instanceof LocalDateTime) {
-            return criteriaBuilder.lessThanOrEqualTo(expression, (Comparable) value);
-        } else {
-            throw new IllegalArgumentException("Unsupported type for lessEqual operation: " + value.getClass());
-        }
-    }
-
-
     public static Predicate isNull(From root, CriteriaBuilder criteriaBuilder, SearchCriteria entityCriterion) {
         return criteriaBuilder.isNull(getExpression(root, entityCriterion.getField()));
     }
@@ -103,63 +68,49 @@ public class SearchOperationsHelper {
         return getExpression(root, entityCriterion.getField()).in(((Collection) value)).not();
     }
 
-    public static Predicate greaterThan(From root, CriteriaBuilder criteriaBuilder, SearchCriteria entityCriterion) {
-        Path expression = getExpression(root, entityCriterion.getField());
-        Object value = entityCriterion.getValue();
-
-        if (value instanceof Number) {
-            return criteriaBuilder.greaterThan(expression, (Comparable) value);
-        } else if (value instanceof LocalDate) {
-            return criteriaBuilder.greaterThan(expression, (Comparable) value);
-        } else if (value instanceof LocalTime) {
-            return criteriaBuilder.greaterThan(expression, (Comparable) value);
-        } else if (value instanceof LocalDateTime) {
-            return criteriaBuilder.greaterThan(expression, (Comparable) value);
-        } else {
-            throw new IllegalArgumentException("Unsupported type for greaterThan operation: " + value.getClass());
+    private static Comparable comparableValue(SearchCriteria criterion, String operation) {
+        Object value = criterion.getValue();
+        if (value instanceof Number || value instanceof LocalDate || value instanceof LocalTime || value instanceof LocalDateTime) {
+            return (Comparable) value;
         }
+        throw new IllegalArgumentException("Unsupported type for " + operation + " operation: " + value.getClass());
     }
 
-    public static Predicate lessThan(From root, CriteriaBuilder criteriaBuilder, SearchCriteria entityCriterion) {
-        Path expression = getExpression(root, entityCriterion.getField());
-        Object value = entityCriterion.getValue();
-
-        if (value instanceof Number) {
-            return criteriaBuilder.lessThan(expression, (Comparable) value);
-        } else if (value instanceof LocalDate) {
-            return criteriaBuilder.lessThan(expression, (Comparable) value);
-        } else if (value instanceof LocalTime) {
-            return criteriaBuilder.lessThan(expression, (Comparable) value);
-        } else if (value instanceof LocalDateTime) {
-            return criteriaBuilder.lessThan(expression, (Comparable) value);
-        } else {
-            throw new IllegalArgumentException("Unsupported type for lessThan operation: " + value.getClass());
-        }
+    public static Predicate greaterEqual(From root, CriteriaBuilder builder, SearchCriteria criterion) {
+        Path path = getExpression(root, criterion.getField());
+        return builder.greaterThanOrEqualTo(path, comparableValue(criterion, "greaterEqual"));
     }
 
-    public static Predicate contains(From root, CriteriaBuilder criteriaBuilder, SearchCriteria entityCriterion) {
-        String value = String.valueOf(entityCriterion.getValue());
-        // Only add wildcards if not already present (translator may have added them)
-        if (!value.startsWith("%")) {
-            value = "%" + value;
-        }
-        if (!value.endsWith("%")) {
-            value = value + "%";
-        }
-        entityCriterion.setValue(value);
-        return like(root, criteriaBuilder, entityCriterion);
+    public static Predicate lessEqual(From root, CriteriaBuilder builder, SearchCriteria criterion) {
+        Path path = getExpression(root, criterion.getField());
+        return builder.lessThanOrEqualTo(path, comparableValue(criterion, "lessEqual"));
     }
 
-    public static Predicate notContains(From root, CriteriaBuilder criteriaBuilder, SearchCriteria entityCriterion) {
-        String value = String.valueOf(entityCriterion.getValue());
-        // Only add wildcards if not already present (translator may have added them)
-        if (!value.startsWith("%")) {
-            value = "%" + value;
-        }
-        if (!value.endsWith("%")) {
-            value = value + "%";
-        }
-        entityCriterion.setValue(value);
-        return notLike(root, criteriaBuilder, entityCriterion);
+    public static Predicate greaterThan(From root, CriteriaBuilder builder, SearchCriteria criterion) {
+        Path path = getExpression(root, criterion.getField());
+        return builder.greaterThan(path, comparableValue(criterion, "greaterThan"));
+    }
+
+    public static Predicate lessThan(From root, CriteriaBuilder builder, SearchCriteria criterion) {
+        Path path = getExpression(root, criterion.getField());
+        return builder.lessThan(path, comparableValue(criterion, "lessThan"));
+    }
+
+    private static void addWildcards(SearchCriteria criterion) {
+        String value = String.valueOf(criterion.getValue());
+        // The query translator may already have added wildcards.
+        if (!value.startsWith("%")) value = "%" + value;
+        if (!value.endsWith("%")) value += "%";
+        criterion.setValue(value);
+    }
+
+    public static Predicate contains(From root, CriteriaBuilder builder, SearchCriteria criterion) {
+        addWildcards(criterion);
+        return like(root, builder, criterion);
+    }
+
+    public static Predicate notContains(From root, CriteriaBuilder builder, SearchCriteria criterion) {
+        addWildcards(criterion);
+        return notLike(root, builder, criterion);
     }
 }

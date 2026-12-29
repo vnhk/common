@@ -53,38 +53,34 @@ public abstract class BaseController<T extends AbstractBaseEntity<ID> & BaseMode
         this.entityName = entityName;
     }
 
-    private <DTO extends BaseDTO<ID>> List<Field> getModelFieldsUsedInDto(Class<?> modelClass, DTO dto) {
-        try {
-            Set<String> dtoFields = Arrays.stream(dto.getClass().getDeclaredFields())
-                    .filter(field -> !field.getName().equals("id"))
-                    .filter(field -> {
-                        int mod = field.getModifiers();
-                        return !Modifier.isStatic(mod) && !Modifier.isFinal(mod);
-                    }).map(e -> e.getName())
-                    .collect(Collectors.toSet());
+    private static boolean isMutable(Field field) {
+        int modifiers = field.getModifiers();
+        return !Modifier.isStatic(modifiers) && !Modifier.isFinal(modifiers);
+    }
 
-            List<Field> modelFields = Arrays.stream(modelClass.getDeclaredFields())
-                    .filter(field -> {
-                        int mod = field.getModifiers();
-                        return !Modifier.isStatic(mod) && !Modifier.isFinal(mod);
-                    })
-                    .filter(e -> dtoFields.contains(e.getName()))
-                    .collect(Collectors.toList());
+    private void copyDtoFields(T original, T mapped, BaseDTO<ID> dto, boolean partial) {
+        Set<String> names = Arrays.stream(dto.getClass().getDeclaredFields())
+                .filter(BaseController::isMutable)
+                .map(Field::getName)
+                .filter(name -> !name.equals("id"))
+                .collect(Collectors.toSet());
 
-            return modelFields;
-        } catch (Exception e) {
-            throw new RuntimeException(e);
+        for (Field field : mapped.getClass().getDeclaredFields()) {
+            if (!isMutable(field) || !names.contains(field.getName())) continue;
+            try {
+                field.setAccessible(true);
+                Object value = field.get(mapped);
+                if (!partial || value != null) field.set(original, value);
+            } catch (IllegalAccessException e) {
+                throw new RuntimeException(e);
+            }
         }
     }
 
     protected <DTO extends BaseDTO<ID>> ResponseEntity<DTO> getById(ID id, Class<DTO> dtoClass) {
         return service.loadById(id)
-                .map(i -> ResponseEntity.ok(toDto(i, dtoClass)))
+                .map(i -> ResponseEntity.ok(mapper.map(i, dtoClass)))
                 .orElse(ResponseEntity.notFound().build());
-    }
-
-    private <DTO extends BaseDTO<ID>> DTO toDto(T i, Class<DTO> dtoClass) {
-        return mapper.map(i, dtoClass);
     }
 
     protected <DTO extends BaseDTO<ID>> ResponseEntity<?> create(DTO req) {
@@ -101,90 +97,36 @@ public abstract class BaseController<T extends AbstractBaseEntity<ID> & BaseMode
 
         T saved = service.save(model);
         log.debug("Entity created: {}", saved.getClass().getSimpleName());
-        return ResponseEntity.ok(toDto(saved, resDTOClass));
+        return ResponseEntity.ok(mapper.map(saved, resDTOClass));
     }
 
     protected <DTO extends BaseDTO<ID>> ResponseEntity<?> update(DTO req) {
-        log.debug("Updating entity: {}", req.getClass().getSimpleName());
-        if (req.getId() == null) {
-            return ResponseEntity.badRequest().build();
-        }
-
-        Optional<T> match = service.loadById(req.getId());
-        if (match.isEmpty()) {
-            return ResponseEntity.notFound().build();
-        }
-        T original = match.get();
-        T model = (T) mapper.map(req);
-
-        List<EntityConfigValidator.FieldError> errors = validator.validateAll(entityName, model);
-        if (!errors.isEmpty()) {
-            return ResponseEntity.badRequest().body(new ValidationErrorResponse(errors));
-        }
-
-        List<Field> declaredFields = getModelFieldsUsedInDto(model.getClass(), req);
-        for (Field field : declaredFields) {
-            field.setAccessible(true);
-            Object value = null;
-            try {
-                value = field.get(model);
-            } catch (IllegalAccessException e) {
-                throw new RuntimeException(e);
-            }
-
-            try {
-                field.set(original, value);
-            } catch (IllegalAccessException e) {
-                throw new RuntimeException(e);
-            }
-        }
-
-        original.setModificationDate(LocalDateTime.now());
-        T saved = service.save(original);
-        log.debug("Entity updated: {}", saved.getClass().getSimpleName());
-        return ResponseEntity.ok(toDto(saved, req.getClass()));
+        return applyUpdate(req, false);
     }
 
     protected <DTO extends BaseDTO<ID>> ResponseEntity<?> patchUpdate(DTO req) {
-        log.debug("Patch updating entity: {}", req.getClass().getSimpleName());
-        if (req.getId() == null) {
-            return ResponseEntity.badRequest().build();
-        }
+        return applyUpdate(req, true);
+    }
+
+    private <DTO extends BaseDTO<ID>> ResponseEntity<?> applyUpdate(DTO req, boolean partial) {
+        log.debug(partial ? "Patch updating entity: {}" : "Updating entity: {}", req.getClass().getSimpleName());
+        if (req.getId() == null) return ResponseEntity.badRequest().build();
 
         Optional<T> match = service.loadById(req.getId());
-        if (match.isEmpty()) {
-            return ResponseEntity.notFound().build();
-        }
+        if (match.isEmpty()) return ResponseEntity.notFound().build();
+
         T original = match.get();
         T model = (T) mapper.map(req);
-
-        List<EntityConfigValidator.FieldError> errors = validator.validateNotNull(entityName, model);
+        var errors = partial ? validator.validateNotNull(entityName, model) : validator.validateAll(entityName, model);
         if (!errors.isEmpty()) {
             return ResponseEntity.badRequest().body(new ValidationErrorResponse(errors));
         }
 
-        List<Field> declaredFields = getModelFieldsUsedInDto(model.getClass(), req);
-        for (Field field : declaredFields) {
-            field.setAccessible(true);
-            Object value = null;
-            try {
-                value = field.get(model);
-                if (value == null) continue;
-            } catch (IllegalAccessException e) {
-                throw new RuntimeException(e);
-            }
-
-            try {
-                field.set(original, value);
-            } catch (IllegalAccessException e) {
-                throw new RuntimeException(e);
-            }
-        }
-
+        copyDtoFields(original, model, req, partial);
         original.setModificationDate(LocalDateTime.now());
         T saved = service.save(original);
         log.debug("Entity updated: {}", saved.getClass().getSimpleName());
-        return ResponseEntity.ok(toDto(saved, req.getClass()));
+        return ResponseEntity.ok(mapper.map(saved, req.getClass()));
     }
 
     protected ResponseEntity<?> delete(ID id) {
@@ -219,8 +161,6 @@ public abstract class BaseController<T extends AbstractBaseEntity<ID> & BaseMode
                 .map(p -> mapper.map(p, dtoClass))
                 .toList();
         int total = Math.toIntExact(service.loadCount(request));
-        int fromIndex = Math.min(page * size, total);
-        int toIndex = Math.min(fromIndex + size, total);
         return ResponseEntity.ok(new PageImpl<>(dtos, PageRequest.of(page, size), total));
     }
 
@@ -297,22 +237,13 @@ public abstract class BaseController<T extends AbstractBaseEntity<ID> & BaseMode
     protected <DTO extends BaseDTO<ID>> ResponseEntity<Page<DTO>> search(
             MultiValueMap<String, String> allParams, int page, int size,
             Class<DTO> dtoClass, Class<?> entityClass) {
-        if (allParams != null) {
-            List<String> sort = allParams.get("sort");
-            if (sort != null && !sort.isEmpty()) {
-                String sortField = sort.get(0);
-                SortDirection sortOrder = SortDirection.ASC;
-                if (allParams.get("direction") != null) {
-                    String dir = allParams.get("direction").get(0);
-                    if ("desc".equalsIgnoreCase(dir)) {
-                        sortOrder = SortDirection.DESC;
-                    }
-                }
-                return load(buildSearchRequest(allParams, entityClass), page, size, dtoClass, sortField, sortOrder);
-            }
+        List<String> sort = allParams == null ? null : allParams.get("sort");
+        if (sort == null || sort.isEmpty()) {
+            return load(buildSearchRequest(allParams, entityClass), page, size, dtoClass, "id", SortDirection.ASC);
         }
-
-        return load(buildSearchRequest(allParams, entityClass), page, size, dtoClass, "id", SortDirection.ASC);
+        SortDirection order = "desc".equalsIgnoreCase(allParams.getFirst("direction"))
+                ? SortDirection.DESC : SortDirection.ASC;
+        return load(buildSearchRequest(allParams, entityClass), page, size, dtoClass, sort.get(0), order);
     }
 
     protected <DTO extends BaseDTO<ID>> ResponseEntity<Page<DTO>> search(

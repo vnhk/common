@@ -64,3 +64,6 @@ Search criteria on joined relations keep entity results and counts unique. An OR
 - Browser entries use application/module `frontend`, source as class name, device ID as process name, and include user agent plus occurrence time in JSON. Tokens and authorization values are redacted; routes omit query parameters.
 - The endpoint limits each user to 60 entries per minute. The frontend deduplicates errors, keeps at most 50 pending entries in session storage, and retries delivery with backoff. Certificate/network failures cannot be delivered until connectivity returns.
 - `LogListener` is disabled in test/it/debug profiles; queue processing must be enabled in production as for backend logs.
+
+### Shared reads and updates
+`BaseService` builds the same scoped request for row and count queries. Preserve the owner opt-out flag, soft-delete criteria and caller filters when adding overloads. `BaseController` shares validation and field copying for full and partial updates. Full updates may clear optional fields. Partial updates skip null fields. Both preserve the original ID and fields absent from the DTO. Aggregates that own child collections still require explicit updates.

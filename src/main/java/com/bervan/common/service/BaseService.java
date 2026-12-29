@@ -7,7 +7,6 @@ import com.bervan.common.model.PersistableData;
 import com.bervan.common.search.SearchQueryOption;
 import com.bervan.common.search.SearchRequest;
 import com.bervan.common.search.SearchService;
-import com.bervan.common.search.model.SearchResponse;
 import com.bervan.common.search.model.SortDirection;
 import com.bervan.history.model.BaseRepository;
 import com.bervan.ieentities.ExcelIEEntity;
@@ -64,54 +63,36 @@ public abstract class BaseService<ID extends Serializable, T extends Persistable
     }
 
     public Set<T> load(Pageable pageable) {
-        SearchRequest result = buildLoadSearchRequestData(new SearchRequest());
-        SearchQueryOption options = new SearchQueryOption((Class<? extends BervanBaseEntity>) entityType);
-        options.setSortField("id");
-        options.setPage(pageable.getPageNumber());
-        options.setPageSize(pageable.getPageSize());
-        options.isCountQuery(false);
-
-        SearchResponse<T> search = searchService.search(result, options);
-        return new HashSet<>(search.getResultList());
+        return loadPage(new SearchRequest(), pageable);
     }
 
     public List<T> load(SearchRequest request, Pageable pageable, String sortField, SortDirection sortDirection, List<String> columnsToFetch) {
-        SearchRequest result = buildLoadSearchRequestData(request);
-        result.merge(request);
-        SearchQueryOption options = new SearchQueryOption((Class<? extends BervanBaseEntity>) entityType);
-        options.setSortField(sortField);
-        options.setColumnsToFetch(columnsToFetch);
-        options.setSortDirection(sortDirection);
-        options.setPage(pageable.getPageNumber());
-        options.setPageSize(pageable.getPageSize());
-        options.isCountQuery(false);
-        SearchResponse<T> search = searchService.search(result, options);
-        return search.getResultList();
+        return loadRows(request, pageable, sortField, sortDirection, columnsToFetch);
     }
 
     public List<T> load(SearchRequest request, Pageable pageable, String sortField, SortDirection sortDirection) {
-        SearchRequest result = buildLoadSearchRequestData(request);
-        result.merge(request);
-        SearchQueryOption options = new SearchQueryOption((Class<? extends BervanBaseEntity>) entityType);
-        options.setSortField(sortField);
-        options.setSortDirection(sortDirection);
-        options.setPage(pageable.getPageNumber());
-        options.setPageSize(pageable.getPageSize());
-        options.isCountQuery(false);
-        SearchResponse<T> search = searchService.search(result, options);
-        return (search.getResultList());
+        return loadRows(request, pageable, sortField, sortDirection, null);
     }
 
     public Set<T> load(SearchRequest request, Pageable pageable) {
-        SearchRequest result = buildLoadSearchRequestData(request);
-        result.merge(request);
+        return loadPage(request, pageable);
+    }
+
+    private Set<T> loadPage(SearchRequest request, Pageable pageable) {
+        return new HashSet<>(loadRows(request, pageable, "id", SortDirection.ASC, null));
+    }
+
+    private List<T> loadRows(SearchRequest request, Pageable pageable, String sortField,
+                             SortDirection direction, List<String> columns) {
+        SearchRequest scoped = buildLoadSearchRequestData(request);
         SearchQueryOption options = new SearchQueryOption((Class<? extends BervanBaseEntity>) entityType);
-        options.setSortField("id");
+        options.setSortField(sortField);
+        options.setColumnsToFetch(columns);
+        options.setSortDirection(direction);
         options.setPage(pageable.getPageNumber());
         options.setPageSize(pageable.getPageSize());
         options.isCountQuery(false);
-        SearchResponse<T> search = searchService.search(result, options);
-        return new HashSet<>(search.getResultList());
+        return searchService.<T>search(scoped, options).getResultList();
     }
 
     //to do - it should load related entities
@@ -129,22 +110,18 @@ public abstract class BaseService<ID extends Serializable, T extends Persistable
     }
 
     public long loadCount(SearchRequest request) {
-        SearchRequest result = buildLoadSearchRequestData(request);
-        result.merge(request);
-        SearchQueryOption options = new SearchQueryOption((Class<? extends BervanBaseEntity>) entityType);
-        options.isCountQuery(true);
-
-        SearchResponse<T> search = searchService.search(result, options);
-        return search.getAllFound();
+        return countRows(request);
     }
 
     public long loadCount() {
-        SearchRequest result = buildLoadSearchRequestData(new SearchRequest());
+        return countRows(new SearchRequest());
+    }
+
+    private long countRows(SearchRequest request) {
+        SearchRequest scoped = buildLoadSearchRequestData(request);
         SearchQueryOption options = new SearchQueryOption((Class<? extends BervanBaseEntity>) entityType);
         options.isCountQuery(true);
-
-        SearchResponse<T> search = searchService.search(result, options);
-        return search.getAllFound();
+        return searchService.<T>search(scoped, options).getAllFound();
     }
 
     private SearchRequest buildLoadSearchRequestData(SearchRequest request) {
@@ -158,6 +135,7 @@ public abstract class BaseService<ID extends Serializable, T extends Persistable
             searchRequest.addDeletedFalseCriteria(entityType);
         }
 
+        searchRequest.merge(request);
         return searchRequest;
     }
 
@@ -180,27 +158,16 @@ public abstract class BaseService<ID extends Serializable, T extends Persistable
             log.debug("Filtered values to be imported: " + list.size());
 
             for (ExcelIEEntity<ID> excelIEEntity : list) {
-                if (excelIEEntity.getId() != null) {
-                    Optional<T> byId = repository.findById(excelIEEntity.getId());
-                    if (byId.isPresent()) {
-                        T inDbItem = byId.get();
-                        if (inDbItem instanceof BervanOwnedBaseEntity<?> inDbOwned) {
-                            if (AuthService.hasAccess(inDbOwned.getOwners())) {
-                                checkDifferencesAndUpdate(inDbItem, (T) excelIEEntity);
-                                repository.save(inDbItem);
-                            } else {
-                                throw new RuntimeException("User is trying to update item that does not belong to him! ID=" + inDbItem.getId());
-                            }
-                        } else {
-                            checkDifferencesAndUpdate(inDbItem, (T) excelIEEntity);
-                            repository.save(inDbItem);
-                        }
-                    } else {
-                        repository.save(((T) excelIEEntity));
-                    }
-                } else {
-                    repository.save(((T) excelIEEntity));
+                T existing = excelIEEntity.getId() == null ? null : repository.findById(excelIEEntity.getId()).orElse(null);
+                if (existing == null) {
+                    repository.save((T) excelIEEntity);
+                    continue;
                 }
+                if (existing instanceof BervanOwnedBaseEntity<?> owned && !AuthService.hasAccess(owned.getOwners())) {
+                    throw new RuntimeException("User is trying to update item that does not belong to him! ID=" + existing.getId());
+                }
+                checkDifferencesAndUpdate(existing, (T) excelIEEntity);
+                repository.save(existing);
             }
         } catch (Exception e) {
             log.error("Unable to perform safeIfValid", e);
