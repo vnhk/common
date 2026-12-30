@@ -9,8 +9,8 @@ Shared library used by all modules. Contains base infrastructure: services, repo
 
 ### `com.bervan.common`
 - `BervanBaseRepositoryImpl` — auto-generates UUID on save if `id == null`
-- `BaseService<ID, Entity>` — base CRUD service with `@PostFilter` security
-- `BaseOwnedController<Entity, ID>` — base REST controller with full CRUD; use for owned entities (`BervanOwnedBaseEntity`)
+- `BaseService<ID, Entity>` — shared service with owner and soft-delete criteria for scoped searches
+- `BaseOwnedController<Entity, ID>` — protected CRUD helpers for owned entities (`BervanOwnedBaseEntity`)
 - `BervanDTOMapper` — automatic DTO ↔ Model mapping via reflection; supports `@FieldMapperConfig`, `@PreCustomMappers`, `@PostCustomMappers`
 - `SearchService` — full-text search infrastructure
 
@@ -53,7 +53,7 @@ fields:
 
 ## Important Notes
 1. `BervanBaseRepositoryImpl.save()` auto-generates UUID — entities persisted via JPA CASCADE must set `id` manually
-2. `BaseOwnedController` uses `@PostFilter` — only works for `BervanOwnedBaseEntity`; entities extending `BervanBaseEntity` need plain REST controllers
+2. Use scoped service reads for owned records. `BervanBaseRepositoryImpl.findAll()` has `@PostFilter`, but direct `findById` does not apply the same filter. An inherited controller helper alone cannot protect a custom repository lookup.
 3. `spring-boot-starter-parent` version: 3.2.8
 4. Dependencies: spring-security, spring-data-jpa, spring-amqp, poi-ooxml, logback, jackson-dataformat-yaml, spring-validation
 
