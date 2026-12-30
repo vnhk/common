@@ -1,6 +1,7 @@
 package com.bervan.common.service;
 
 import com.bervan.common.onevalue.OneValue;
+import com.bervan.common.model.BervanOwnedBaseEntity;
 import com.bervan.common.search.SearchQueryOption;
 import com.bervan.common.search.SearchRequest;
 import com.bervan.common.search.SearchService;
@@ -22,6 +23,27 @@ class BaseServiceTest {
     private final SearchService search = mock(SearchService.class);
     private final BaseRepository<OneValue, UUID> repository = mock(BaseRepository.class);
     private final BaseService<UUID, OneValue> service = new BaseService<>(repository, search) {};
+
+    private abstract static class OwnedService<T extends BervanOwnedBaseEntity<UUID>> extends BaseService<UUID, T> {
+        OwnedService(SearchService search) {
+            super(null, search);
+        }
+    }
+
+    @Test
+    void resolvesTheConcreteTypeThroughGenericServicesAndProxySubclasses() {
+        class Values extends OwnedService<OneValue> {
+            Values(SearchService delegate) { super(delegate); }
+        }
+        var values = new Values(search) {};
+        when(search.<OneValue>search(any(), any())).thenReturn(new SearchResponse<>(List.of(), 0, 0, 0L));
+        try (var auth = mockStatic(AuthService.class)) {
+            auth.when(AuthService::getLoggedUserId).thenReturn(UUID.randomUUID());
+            values.load(page);
+        }
+        verify(search).search(argThat(r -> r.criteria.stream().anyMatch(c -> c.attr.equals("[owners].id"))),
+                argThat(options -> options.getEntityToFind() == OneValue.class));
+    }
 
     @Test
     void importOnlyUpdatesAccessibleExistingRecordsAndPreservesOriginalIdentity() {

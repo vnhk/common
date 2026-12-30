@@ -67,3 +67,5 @@ Search criteria on joined relations keep entity results and counts unique. An OR
 
 ### Shared reads and updates
 `BaseService` builds the same scoped request for row and count queries. Preserve the owner opt-out flag, soft-delete criteria and caller filters when adding overloads. `BaseController` shares validation and field copying for full and partial updates. Full updates may clear optional fields. Partial updates skip null fields. Both preserve the original ID and fields absent from the DTO. Aggregates that own child collections still require explicit updates.
+
+`BaseService` uses Spring's `ResolvableType` to resolve the concrete entity through intermediate generic services and proxy subclasses. Concrete services must bind the entity type so owner and deleted predicates use the correct entity.

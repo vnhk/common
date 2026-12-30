@@ -13,13 +13,12 @@ import com.bervan.ieentities.ExcelIEEntity;
 import com.bervan.logging.JsonLogger;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.persistence.Entity;
+import org.springframework.core.ResolvableType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.Serializable;
 import java.lang.reflect.Field;
-import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Type;
 import java.util.*;
 
 public abstract class BaseService<ID extends Serializable, T extends PersistableData<ID>> {
@@ -32,24 +31,10 @@ public abstract class BaseService<ID extends Serializable, T extends Persistable
         this.repository = repository;
         this.searchService = searchService;
 
-        this.entityType = (Class<T>) ((ParameterizedType) getGenericBaseServiceSuperclass()).getActualTypeArguments()[1];
-    }
-
-    private Type getGenericBaseServiceSuperclass() {
-        Class aClass = getClass();
-        Class genericSuperclass = null;
-        do {
-            genericSuperclass = aClass.getSuperclass();
-            if (genericSuperclass == Object.class) {
-                throw new RuntimeException("Class is not an instance of BaseService");
-            }
-
-            if (genericSuperclass == BaseService.class) {
-                return aClass.getGenericSuperclass();
-            }
-
-            aClass = genericSuperclass;
-        } while (true);
+        // Resolve through intermediate service classes and Spring-generated subclasses.
+        Class<?> type = ResolvableType.forClass(getClass()).as(BaseService.class).getGeneric(1).resolve();
+        if (type == null) throw new IllegalStateException("Missing entity type for " + getClass().getName());
+        this.entityType = (Class<T>) type;
     }
 
     public void save(List<T> data) {
