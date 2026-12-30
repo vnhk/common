@@ -129,7 +129,7 @@ public abstract class BaseController<T extends AbstractBaseEntity<ID> & BaseMode
         return ResponseEntity.ok(mapper.map(saved, req.getClass()));
     }
 
-    protected ResponseEntity<?> delete(ID id) {
+    protected ResponseEntity<Void> delete(ID id) {
         log.debug("Deleting entity: {}", id);
         Optional<T> match = service.loadById(id);
         if (match.isEmpty()) return ResponseEntity.notFound().build();
