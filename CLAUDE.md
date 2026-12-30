@@ -59,6 +59,11 @@ fields:
 
 Search criteria on joined relations keep entity results and counts unique. An OR group uses a left join so other criteria in the group can match entities without a related row.
 
+### OpenAI search
+`OpenAIService.WebSearch` defaults to one tool call. Keep higher limits explicit at the caller,
+since additional searches can incur fees. Text and image requests without web search do not
+include tools or a search budget.
+
 ### Browser diagnostics
 - Authenticated `POST /api/client-logs` accepts up to 10 validated WARN/ERROR entries and publishes `LogMessage` to the existing `LOGS_DIRECT_EXCHANGE` / `LOGS_ROUTING_KEY` / `LOGS_QUEUE` pipeline.
 - Browser entries use application/module `frontend`, source as class name, device ID as process name, and include user agent plus occurrence time in JSON. Tokens and authorization values are redacted; routes omit query parameters.

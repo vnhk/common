@@ -41,7 +41,15 @@ public class OpenAIService implements AIService {
         return request(List.of(Map.of("role", "user", "content", content)), apiKey, null);
     }
 
-    public record WebSearch(String id, Map<String, Object> format) {}
+    public record WebSearch(String id, Map<String, Object> format, int maxToolCalls) {
+        public WebSearch(String id, Map<String, Object> format) {
+            this(id, format, 1);
+        }
+
+        public WebSearch {
+            if (maxToolCalls < 1) throw new IllegalArgumentException("A web search needs at least one tool call");
+        }
+    }
 
     public String askAIWithWebSearch(String prompt, String apiKey, WebSearch search) {
         return request(prompt, apiKey, search);
@@ -60,12 +68,8 @@ public class OpenAIService implements AIService {
         }
     }
 
-    private String request(Object input, String apiKey, WebSearch search) {
+    Map<String, Object> requestBody(Object input, WebSearch search) {
         boolean webSearch = search != null;
-        if (apiKey == null || apiKey.isBlank()) {
-            return null;
-        }
-
         Map<String, Object> requestBody = new HashMap<>();
         requestBody.put("model", MODEL);
         requestBody.put("instructions", messageInitialPrompt);
@@ -75,13 +79,19 @@ public class OpenAIService implements AIService {
         if (webSearch) {
             requestBody.put("tools", List.of(Map.of("type", "web_search")));
             requestBody.put("tool_choice", "required");
-            requestBody.put("max_tool_calls", 1);
+            requestBody.put("max_tool_calls", search.maxToolCalls());
             requestBody.put("text", Map.of("format", search.format()));
             requestBody.put("include", List.of("web_search_call.action.sources"));
         }
 
+        return requestBody;
+    }
+
+    private String request(Object input, String apiKey, WebSearch search) {
+        if (apiKey == null || apiKey.isBlank()) return null;
+        boolean webSearch = search != null;
         try {
-            String requestBodyJson = objectMapper.writeValueAsString(requestBody);
+            String requestBodyJson = objectMapper.writeValueAsString(requestBody(input, search));
             if (webSearch) logPayload(search, "request", requestBodyJson, apiKey);
             long start = System.nanoTime();
             HttpRequest request = HttpRequest.newBuilder()
