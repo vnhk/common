@@ -1,5 +1,6 @@
 package com.bervan.logging;
 
+import com.bervan.common.service.SystemUserExecutor;
 import com.bervan.common.search.SearchService;
 import com.bervan.common.service.BaseService;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -11,13 +12,21 @@ import java.util.Set;
 
 @Service
 public class LogService extends BaseService<Long, LogEntity> {
+    private final SystemUserExecutor systemUser;
 
-    public LogService(LogRepository logRepository, SearchService searchService) {
+    public LogService(LogRepository logRepository,
+                      SearchService searchService,
+                      SystemUserExecutor systemUser) {
         super(logRepository, searchService);
+        this.systemUser = systemUser;
     }
 
     @Scheduled(cron = "0 0 2 * * *")
     public void cleanOldLogs() {
+        systemUser.run(this::deleteExpiredLogs);
+    }
+
+    private void deleteExpiredLogs() {
         LocalDateTime cutoff = LocalDateTime.now().minusDays(2); //change to 7 once server be better
         ((LogRepository) repository).deleteOwnersByOldLogs(cutoff);
         ((LogRepository) repository).deleteOldLogs(cutoff);

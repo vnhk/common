@@ -76,3 +76,11 @@ include tools or a search budget.
 `BaseService` uses Spring's `ResolvableType` to resolve the concrete entity through intermediate generic services and proxy subclasses. Concrete services must bind the entity type so owner and deleted predicates use the correct entity.
 
 Controllers opt in to routes explicitly. `BaseOwnedController` provides helpers without adding mappings. `OwnedImportExportController` exposes the existing multipart import and filtered JSON export routes. `OwnedResourceController` adds standard detail and soft-delete operations. Use a separate detail DTO where the list or transfer representation differs. Keep custom deletion, version checks and partial writes in their specific controllers.
+
+### Scheduled repository operations
+
+Use `SystemUserExecutor.run` at scheduled entry points that write managed data.
+It scopes the locked COMMON_USER identity to synchronous work and restores the
+caller even on failure. Keep manual entry points outside this boundary. Copy
+business owners from the source record explicitly. Never fall back to another
+account, propagate the identity to unrelated threads or disable method security.

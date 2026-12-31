@@ -1,5 +1,6 @@
 package com.bervan.asynctask;
 
+import com.bervan.common.service.SystemUserExecutor;
 import com.bervan.common.search.SearchRequest;
 import com.bervan.common.search.SearchService;
 import com.bervan.common.search.model.Operator;
@@ -25,9 +26,13 @@ import java.util.stream.Collectors;
 public class AsyncTaskService extends BaseService<UUID, AsyncTask> {
     private static AsyncTaskService instance;
     private final JsonLogger log = JsonLogger.getLogger(getClass(), "common");
+    private final SystemUserExecutor systemUser;
 
-    protected AsyncTaskService(BaseRepository<AsyncTask, UUID> repository, SearchService searchService) {
+    protected AsyncTaskService(BaseRepository<AsyncTask, UUID> repository,
+                               SearchService searchService,
+                               SystemUserExecutor systemUser) {
         super(repository, searchService);
+        this.systemUser = systemUser;
     }
 
     public static List<AsyncTask> getTaskNotificationsForUser() {
@@ -45,10 +50,15 @@ public class AsyncTaskService extends BaseService<UUID, AsyncTask> {
 
     @Scheduled(cron = "0 0 * * * *")
     public void timeoutCheck() {
+        systemUser.run(this::checkTimeouts);
+    }
+
+    private void checkTimeouts() {
         log.info("Starting timeout check");
         LocalDateTime now = LocalDateTime.now();
         Set<AsyncTask> asyncTasks = queryNotFinishedTasks();
         for (AsyncTask asyncTask : asyncTasks) {
+            if (asyncTask.getOwners().isEmpty()) continue;
             if (asyncTask.getStartDate() != null && asyncTask.getTimeoutInMin() != null
                     && asyncTask.getStartDate().plusMinutes(asyncTask.getTimeoutInMin()).isBefore(now)) {
                 log.info("Timeout for task {} reached", asyncTask.getId());
